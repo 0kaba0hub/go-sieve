@@ -109,6 +109,9 @@ func loadVacation(s *Script, pcmd parser.Cmd) (Cmd, error) {
 	}
 
 	cmd.DaysGiven, cmd.SecondsGiven = hasDays, hasSeconds
+	if cmd.Handle == "" {
+		cmd.defaultHandle = defaultVacationHandle(cmd)
+	}
 	if hasDays && hasSeconds {
 		return nil, parser.ErrorAt(pcmd.Position, "vacation: :days and :seconds are mutually exclusive")
 	}

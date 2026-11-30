@@ -105,6 +105,28 @@ type CmdVacation struct {
 	// DaysGiven and SecondsGiven report which period tag the script used.
 	DaysGiven    bool
 	SecondsGiven bool
+
+	// defaultHandle stands in for :handle when the script gave none: the
+	// arguments as written, never expanded (defaultVacationHandle).
+	defaultHandle string
+}
+
+// defaultVacationHandle is the handle of a vacation without :handle (RFC 5230
+// 4.7): the reason, :subject, :from and :mime as the script writes them, so
+// two different vacations answer a sender each, while one whose :subject
+// holds a variable stays one vacation whatever the variable expands to.
+func defaultVacationHandle(c CmdVacation) string {
+	subject, from, kind := "<default-subject>", "<default-from>", "<NO-MIME>"
+	if c.Subject != "" {
+		subject = c.Subject
+	}
+	if c.From != "" {
+		from = c.From
+	}
+	if c.Mime {
+		kind = "<MIME>"
+	}
+	return c.Reason + subject + from + kind
 }
 
 // Execute implements the vacation command as defined in RFC 5230.
@@ -119,6 +141,9 @@ func (c CmdVacation) Execute(ctx context.Context, d *RuntimeData) error {
 	from := expandVars(d, c.From)
 	reason := expandVars(d, c.Reason)
 	handle := expandVars(d, c.Handle)
+	if c.Handle == "" {
+		handle = c.defaultHandle
+	}
 	if handle == "" {
 		handle = "default"
 	}
