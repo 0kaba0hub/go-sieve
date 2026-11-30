@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"fmt"
+	"net/textproto"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestVacation(t *testing.T) {
 			name:   "basic",
 			script: `require ["vacation"]; vacation "I'm on vacation.";`,
 			from:   "sender@example.org",
-			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "I'm on vacation.", Days: 7, Handle: "default"},
+			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "I'm on vacation.", Days: 7, Handle: "I'm on vacation.<default-subject><default-from><NO-MIME>"},
 		},
 		{
 			name: "with parameters",
@@ -40,13 +41,13 @@ func TestVacation(t *testing.T) {
 			name:   "seconds given, zero included",
 			script: `require ["vacation-seconds"]; vacation :seconds 0 "x";`,
 			from:   "sender@example.org",
-			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "x", Days: 7, Handle: "default", PeriodGiven: true},
+			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "x", Days: 7, Handle: "x<default-subject><default-from><NO-MIME>", PeriodGiven: true},
 		},
 		{
 			name:   "an empty subject is not given",
 			script: `require ["vacation", "variables"]; set "s" ""; vacation :subject "${s}" "x";`,
 			from:   "sender@example.org",
-			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "x", Days: 7, Handle: "default"},
+			want:   &interp.VacationResponse{Subject: "Automated reply", Body: "x", Days: 7, Handle: "x${s}<default-from><NO-MIME>"},
 		},
 		{
 			name:   "own address matched whatever its case",
@@ -142,5 +143,47 @@ func TestVacationDirectly(t *testing.T) {
 	}
 	if resp.Days != 7 {
 		t.Errorf("Expected days 7, got %d", resp.Days)
+	}
+}
+
+// Without :handle a vacation is its arguments as the script writes them (RFC
+// 5230 4.7): another :subject is another vacation, and a :subject holding a
+// variable is one vacation whatever the message makes of it.
+func TestVacationDefaultHandle(t *testing.T) {
+	handle := func(script, subject string) string {
+		t.Helper()
+		opts := sieve.DefaultOptions()
+		parsed, err := sieve.Load(strings.NewReader(script), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := interp.EnvelopeStatic{From: "bob@example.org", To: "me@example.com"}
+		msg := interp.MessageStatic{Header: textproto.MIMEHeader{"Subject": {subject}}}
+		data := sieve.NewRuntimeData(parsed, interp.DummyPolicy{}, env, msg)
+		if err := parsed.Execute(context.Background(), data); err != nil {
+			t.Fatal(err)
+		}
+		r, ok := data.VacationResponses["bob@example.org"]
+		if !ok {
+			t.Fatal("no response recorded")
+		}
+		return r.Handle
+	}
+	a := handle(`require "vacation"; vacation :subject "Away" "Back Monday.";`, "Hi")
+	if b := handle(`require "vacation"; vacation :subject "Out of office" "Back Monday.";`, "Hi"); a == b {
+		t.Errorf("two subjects, one handle %q", a)
+	}
+	if b := handle(`require "vacation"; vacation :subject "Away" "Back Tuesday.";`, "Hi"); a == b {
+		t.Errorf("two reasons, one handle %q", a)
+	}
+	if b := handle(`require "vacation"; vacation :subject "Away" :mime "Back Monday.";`, "Hi"); a == b {
+		t.Errorf(":mime did not change the handle %q", a)
+	}
+	re := `require ["vacation", "variables"]; if header :matches "Subject" "*" { set "s" "${1}"; } vacation :subject "Re: ${s}" "Away.";`
+	if x, y := handle(re, "first"), handle(re, "second"); x != y {
+		t.Errorf("a variable subject made two handles: %q, %q", x, y)
+	}
+	if h := handle(`require "vacation"; vacation :handle "mine" "x";`, "Hi"); h != "mine" {
+		t.Errorf("explicit handle became %q", h)
 	}
 }
