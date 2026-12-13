@@ -2,7 +2,6 @@ package interp
 
 import (
 	"context"
-	"fmt"
 	"strings"
 )
 
@@ -150,11 +149,11 @@ func (c CmdVacation) Execute(ctx context.Context, d *RuntimeData) error {
 
 	addresses := expandVarsList(d, c.Addresses)
 
-	// Get the sender's address from the message
-	// We'll use the envelope from address as the sender
+	// The response goes to the envelope sender. A message with the null
+	// sender gets none (RFC 5230 4.6); the rest of the script still runs.
 	sender := d.Envelope.EnvelopeFrom()
 	if sender == "" {
-		return fmt.Errorf("vacation: failed to get sender from envelope")
+		return nil
 	}
 
 	// Check if the sender is in the list of "my" addresses
