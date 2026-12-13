@@ -187,3 +187,35 @@ func TestVacationDefaultHandle(t *testing.T) {
 		t.Errorf("explicit handle became %q", h)
 	}
 }
+
+// TestVacationNullSender: a message with the null envelope sender gets no
+// response (RFC 5230 4.6), and the rest of the script still runs.
+func TestVacationNullSender(t *testing.T) {
+	script := `require ["vacation", "fileinto"]; vacation "I'm on vacation."; fileinto "Kept";`
+	opts := sieve.DefaultOptions()
+	opts.Lexer.Filename = "inline"
+	parsed, err := sieve.Load(strings.NewReader(script), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := interp.EnvelopeStatic{From: "", To: "recipient@example.com"}
+	data := sieve.NewRuntimeData(parsed, interp.DummyPolicy{}, env, interp.MessageStatic{})
+	if err := parsed.Execute(context.Background(), data); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(data.VacationResponses) != 0 {
+		t.Errorf("a response was recorded for the null sender: %+v", data.VacationResponses)
+	}
+	var filed []string
+	for _, a := range data.AppliedActions {
+		if f, ok := a.(interp.ActionFileInto); ok {
+			filed = append(filed, f.Mailbox)
+		}
+	}
+	if len(filed) != 1 || filed[0] != "Kept" {
+		t.Errorf("fileinto after vacation: got %v, want [Kept]", filed)
+	}
+	if data.ImplicitKeep {
+		t.Error("implicit keep is still on after fileinto")
+	}
+}
